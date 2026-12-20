@@ -123,13 +123,17 @@ if(R.lines&&((R.mod||0)>S.mod||(!S.lines.length&&R.lines.length))){S.lines=R.lin
 function refreshUI(){updPick();var a=document.querySelector('section.on').id,f=document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
 if(a==='s-dash'&&!f)rDash();if(a==='s-log')rLog();if(a==='s-lines'&&!f)rLines()}
 async function doSync(){if(!C.uid||busy)return;busy=true;setSt('جاري المزامنة...');
-try{var t=await tok(),u='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(C.pid)+'/databases/(default)/documents/users/'+encodeURIComponent(C.uid),H={Authorization:'Bearer '+t};
-var r=await fetch(u,{headers:H}),before=JSON.stringify(S);
-if(r.ok){var j=await r.json();merge(JSON.parse(j.fields.json.stringValue))}else if(r.status!==404)throw await r.json();
+try{var t=await tok(),u='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(C.pid)+'/databases/(default)/documents/shared/main',before=JSON.stringify(S),ok=false;
+for(var i=0;i<4&&!ok;i++){
+var r=await fetch(u,{headers:{Authorization:'Bearer '+t}}),pre;
+if(r.ok){var j=await r.json();merge(JSON.parse(j.fields.json.stringValue));pre='currentDocument.updateTime='+encodeURIComponent(j.updateTime)}
+else if(r.status===404)pre='currentDocument.exists=false';
+else throw await r.json();
 persist();
 var o={lines:S.lines,ops:S.ops,lim:S.lim,nets:S.nets,del:S.del,mod:S.mod};
-var w=await fetch(u,{method:'PATCH',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({fields:{json:{stringValue:JSON.stringify(o)}}})});
-if(!w.ok)throw await w.json();
+var w=await fetch(u+'?'+pre,{method:'PATCH',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({fields:{json:{stringValue:JSON.stringify(o)}}})});
+if(w.ok)ok=true;else{var e=await w.json();if(!(e.error&&/FAILED_PRECONDITION|ABORTED|ALREADY_EXISTS/.test(e.error.status||'')))throw e}}
+if(!ok)throw{message:'حصل تعارض متكرر مع شريك، حاول تاني'};
 if(JSON.stringify(S)!==before)refreshUI();
 setSt('تمت المزامنة '+new Date().toLocaleTimeString('en-GB').slice(0,5))}
 catch(e){setSt('فشلت المزامنة: '+emsg(e))}finally{busy=false}}
@@ -199,7 +203,7 @@ var n=$('pick').value,a=num($('amt').value);
 if(!n){toast('اختار رقم المحفظة الأول');return}
 if(a<=0){toast('اكتب المبلغ');$('amt').focus();return}
 var l=S.lines.filter(function(x){return x.num===n})[0]||{};
-S.ops.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:$('dt').value||today(),num:n,net:l.net||'',type:type,amount:a,comm:num($('com').value),ts:Date.now()});
+S.ops.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:$('dt').value||today(),num:n,net:l.net||'',type:type,amount:a,comm:num($('com').value),ts:Date.now(),by:C.user||''});
 save();$('amt').value='';$('com').value='';updRem();toast('تم التسجيل')};
 
 /* ---- dashboard ---- */
@@ -242,7 +246,7 @@ if(logD)L=L.filter(function(o){return o.date===logD});
 var tot=L.reduce(function(s,o){return s+o.comm},0),shown=L.slice(0,150);
 var h='<h1>سجل العمليات</h1><div class="card"><label for="ld">فلتر بتاريخ (سيبه فاضي لكل العمليات)</label><div class="row"><input id="ld" type="date" value="'+logD+'"><button id="lc" style="flex:0 0 auto">مسح</button></div><div class="mut" style="margin-top:8px">'+L.length+' عملية • عمولات: '+fmt(tot)+'</div></div>';
 if(!shown.length)h+='<div class="empty">مفيش عمليات مسجلة.</div>';
-else h+='<div class="card">'+shown.map(function(o){return'<div class="item"><div class="g"><div class="amt" style="text-align:right">'+esc(o.num)+'</div><div class="mut">'+o.date+' · '+esc(o.net)+(o.comm?' · عمولة '+fmt(o.comm):'')+'</div></div><div><span class="badge '+o.type+'">'+(o.type==='dep'?'إيداع':'سحب')+'</span><div class="amt">'+fmt(o.amount)+'</div></div><button class="sm del" data-id="'+o.id+'">'+(armed===o.id?'تأكيد؟':'حذف')+'</button></div>'}).join('')+(L.length>150?'<div class="mut" style="padding-top:8px">معروض آخر 150 عملية. استخدم الفلتر لتشوف الباقي.</div>':'')+'</div>';
+else h+='<div class="card">'+shown.map(function(o){return'<div class="item"><div class="g"><div class="amt" style="text-align:right">'+esc(o.num)+'</div><div class="mut">'+o.date+' · '+esc(o.net)+(o.comm?' · عمولة '+fmt(o.comm):'')+(o.by?' · بواسطة '+esc(o.by):'')+'</div></div><div><span class="badge '+o.type+'">'+(o.type==='dep'?'إيداع':'سحب')+'</span><div class="amt">'+fmt(o.amount)+'</div></div><button class="sm del" data-id="'+o.id+'">'+(armed===o.id?'تأكيد؟':'حذف')+'</button></div>'}).join('')+(L.length>150?'<div class="mut" style="padding-top:8px">معروض آخر 150 عملية. استخدم الفلتر لتشوف الباقي.</div>':'')+'</div>';
 $('s-log').innerHTML=h;
 $('ld').onchange=function(){logD=this.value;rLog()};$('lc').onclick=function(){logD='';rLog()};
 document.querySelectorAll('#s-log .del').forEach(function(b){b.onclick=function(){
