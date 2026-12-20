@@ -5,6 +5,7 @@
 <title>إدارة المحافظ</title>
 <meta name="claude:search" content="تطبيق موبايل بالعربي لتسجيل الإيداعات والسحوبات على خطوط المحافظ الإلكترونية مثل فودافون كاش، مع متابعة المتبقي من الحد اليومي والشهري لكل رقم وحساب العمولات. شاشة تسجيل سريعة بالبحث بآخر 4 أرقام، وتبويبات للمتابعة والعمليات والخطوط. بيشبه شيت إكسل لإدارة المحافظ.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="data:application/json,%7B%22name%22%3A%22%D8%A5%D8%AF%D8%A7%D8%B1%D8%A9%20%D8%A7%D9%84%D9%85%D8%AD%D8%A7%D9%81%D8%B8%22%2C%22display%22%3A%22standalone%22%2C%22start_url%22%3A%22.%22%7D">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#eef2f0;--card:#fff;--ink:#12302b;--mut:#5d7a73;--line:#d5dfdb;--pri:#0f6b5c;--pi:#fff;--wd:#b4541a;--wb:#fbeadf;--warn:#8a5a00;--wnb:#fdf1cf;--bad:#b42318;--bdb:#fde4e1;--ok:#e3f2ee;
@@ -55,6 +56,18 @@ nav button.on{color:var(--pri);background:var(--ok)}
 section{display:none}section.on{display:block}
 textarea{min-height:90px;direction:ltr;font-size:12px}
 .empty{text-align:center;color:var(--mut);padding:24px 8px}
+.dl{padding:0 12px;border-inline-start:5px solid var(--pri);margin-bottom:8px}
+.dl.warn{border-inline-start-color:var(--warn)}.dl.bad{border-inline-start-color:var(--bad)}
+.dl summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:60px;cursor:pointer}
+.dl summary::-webkit-details-marker{display:none}
+.dl summary .g{flex:1;min-width:0}
+.dl summary b{direction:ltr;display:block;text-align:right;font-size:16px}
+.mt{border-radius:8px;padding:4px 8px;text-align:center;background:var(--ok);min-width:76px}
+.mt small{display:block;font-size:11px;color:var(--mut)}.mt b{font-size:15px;text-align:center!important}
+.mt.warn{background:var(--wnb)}.mt.warn b{color:var(--warn)}.mt.bad{background:var(--bdb)}.mt.bad b{color:var(--bad)}
+.dl .more{padding:0 0 12px}
+.chips button{background:var(--bg);border:1px solid var(--line);min-height:40px}
+.chips button.on{background:var(--pri);color:var(--pi);border-color:var(--pri)}
 </style>
 </head>
 <body>
@@ -83,7 +96,50 @@ textarea{min-height:90px;direction:ltr;font-size:12px}
 var K='wallets_v1',S=null;
 try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
 if(!S||!S.lines||!S.ops||!S.lim||!S.nets){S={lines:[],ops:[],lim:{dd:60000,dw:60000,md:200000,mw:200000},nets:['فودافون كاش','اتصالات كاش','أورنج كاش','وي كاش','محفظة بنكية','محفظة أخرى']}}
-function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
+var C={};try{C=JSON.parse(localStorage.getItem('wsync')||'{}')||{}}catch(e){}
+if(!S.del)S.del={};if(!S.mod)S.mod=0;if(!S._sg)S._sg=JSON.stringify([S.lines,S.lim,S.nets]);
+function cs(){try{localStorage.setItem('wsync',JSON.stringify(C))}catch(e){}}
+function persist(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
+function save(){var g=JSON.stringify([S.lines,S.lim,S.nets]);if(g!==S._sg){S._sg=g;S.mod=Date.now()}persist();if(C.uid){clearTimeout(save.t);save.t=setTimeout(doSync,2500)}}
+var SST='',busy=false;
+function setSt(t){SST=t;var e=document.getElementById('sst');if(e)e.textContent=t}
+function emsg(e){var m=(e&&e.error&&e.error.message)||(e&&e.message)||String(e);
+var M={EMAIL_EXISTS:'الإيميل ده مسجل قبل كده. اضغط تسجيل دخول',INVALID_LOGIN_CREDENTIALS:'الإيميل أو كلمة السر غلط',INVALID_PASSWORD:'كلمة السر غلط',EMAIL_NOT_FOUND:'الإيميل مش مسجل. اضغط حساب جديد',WEAK_PASSWORD:'كلمة السر ضعيفة (6 حروف على الأقل)',INVALID_EMAIL:'الإيميل مش صحيح',API_KEY_INVALID:'الـ API Key غلط',OPERATION_NOT_ALLOWED:'فعّل Email/Password من Authentication في Firebase'};
+for(var k in M)if(m.indexOf(k)===0)return M[k];
+if(/Failed to fetch|NetworkError|Load failed/i.test(m))return'مفيش إنترنت';
+if(/PERMISSION_DENIED|Missing or insufficient/i.test(m))return'قواعد الأمان (Rules) في Firestore مش مظبوطة';
+if(/NOT_FOUND|does not exist/i.test(m))return'اعمل قاعدة بيانات Firestore في المشروع، أو Project ID غلط';
+return m}
+async function tok(){if(Date.now()<(C.exp||0)-60000)return C.tok;
+var r=await fetch('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(C.key),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(C.ref)});
+var j=await r.json();if(!r.ok)throw j;C.tok=j.id_token;C.ref=j.refresh_token;C.exp=Date.now()+(+j.expires_in)*1000;cs();return C.tok}
+function merge(R){var del={},k;for(k in(R.del||{}))del[k]=1;for(k in S.del)del[k]=S.del[k];
+var m={};(R.ops||[]).concat(S.ops).forEach(function(o){m[o.id]=o});
+S.ops=Object.keys(m).filter(function(i){return!del[i]}).map(function(i){return m[i]});S.del=del;
+if(R.lines&&((R.mod||0)>S.mod||(!S.lines.length&&R.lines.length))){S.lines=R.lines;S.lim=R.lim;S.nets=R.nets;S.mod=R.mod||0;S._sg=JSON.stringify([S.lines,S.lim,S.nets])}}
+function refreshUI(){updPick();var a=document.querySelector('section.on').id,f=document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+if(a==='s-dash'&&!f)rDash();if(a==='s-log')rLog();if(a==='s-lines'&&!f)rLines()}
+async function doSync(){if(!C.uid||busy)return;busy=true;setSt('جاري المزامنة...');
+try{var t=await tok(),u='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(C.pid)+'/databases/(default)/documents/users/'+encodeURIComponent(C.uid),H={Authorization:'Bearer '+t};
+var r=await fetch(u,{headers:H}),before=JSON.stringify(S);
+if(r.ok){var j=await r.json();merge(JSON.parse(j.fields.json.stringValue))}else if(r.status!==404)throw await r.json();
+persist();
+var o={lines:S.lines,ops:S.ops,lim:S.lim,nets:S.nets,del:S.del,mod:S.mod};
+var w=await fetch(u,{method:'PATCH',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({fields:{json:{stringValue:JSON.stringify(o)}}})});
+if(!w.ok)throw await w.json();
+if(JSON.stringify(S)!==before)refreshUI();
+setSt('تمت المزامنة '+new Date().toLocaleTimeString('en-GB').slice(0,5))}
+catch(e){setSt('فشلت المزامنة: '+emsg(e))}finally{busy=false}}
+async function auth(mode){var k=$('sk').value.trim(),p=$('sp').value.trim(),em=$('se').value.trim(),pw=$('sw').value;
+if(!k||!p||!em||!pw){toast('كمّل كل الخانات');return}
+try{var r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:'+(mode==='up'?'signUp':'signInWithPassword')+'?key='+encodeURIComponent(k),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:em,password:pw,returnSecureToken:true})});
+var j=await r.json();if(!r.ok)throw j;
+C={key:k,pid:p,email:em,uid:j.localId,tok:j.idToken,ref:j.refreshToken,exp:Date.now()+(+j.expiresIn)*1000};cs();
+if(S.lines.length&&!S.mod)S.mod=Date.now();persist();rLines();doSync()}catch(e){toast(emsg(e))}}
+function syncCard(){
+if(C.uid)return'<div class="card"><b>المزامنة</b><div class="mut" style="margin:6px 0">متصل بـ '+esc(C.email)+'</div><div class="mut" id="sst">'+esc(SST)+'</div><div class="row" style="margin-top:8px"><button id="sn">زامن الآن</button><button id="sx">تسجيل خروج</button></div></div>';
+return'<div class="card"><b>المزامنة (اختياري)</b><div class="mut" style="margin:6px 0">اربط التطبيق بمشروعك على Firebase عشان بياناتك تتزامن بين كل أجهزتك.</div><label for="sk">Web API Key</label><input id="sk" dir="ltr" value="'+esc(C.key||'')+'"><label for="sp">Project ID</label><input id="sp" dir="ltr" value="'+esc(C.pid||'')+'"><label for="se">الإيميل</label><input id="se" type="email" dir="ltr" value="'+esc(C.email||'')+'"><label for="sw">كلمة السر (6 حروف على الأقل)</label><input id="sw" type="password" dir="ltr"><div class="row" style="margin-top:12px"><button id="si">تسجيل دخول</button><button id="su">حساب جديد</button></div></div>'}
+function bindSync(){if(C.uid){$('sn').onclick=doSync;$('sx').onclick=function(){C={key:C.key,pid:C.pid,email:C.email};cs();rLines()}}else{$('si').onclick=function(){auth('in')};$('su').onclick=function(){auth('up')}}}
 var $=function(i){return document.getElementById(i)};
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function dg(s){return String(s).replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632}).replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-1776}).replace('٫','.')}
@@ -139,7 +195,25 @@ S.ops.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),dat
 save();$('amt').value='';$('com').value='';updRem();toast('تم التسجيل')};
 
 /* ---- dashboard ---- */
+var dq='',df='all';
+function st(r){var m=Math.min.apply(null,r);return m<=0?'bad':m<10000?'warn':''}
+function mt(l,v){return'<div class="mt '+(v<=0?'bad':v<10000?'warn':'')+'"><small>'+l+'</small><b>'+fmt(v)+'</b></div>'}
+function dList(){
+var t=today(),m=t.slice(0,7),L=S.lines.filter(function(l){return l.num&&(!dq||l.num.slice(-dq.length)===dq)}).map(function(l){return{l:l,r:rem(l.num,t)}});
+L=L.filter(function(x){var s=st(x.r);return df==='all'||(df==='near'&&s)||(df==='out'&&s==='bad')});
+L.sort(function(a,b){return Math.min.apply(null,a.r)-Math.min.apply(null,b.r)});
+if(!S.lines.length){$('dl').innerHTML='<div class="empty">لسه مفيش خطوط. ضيفهم من تبويب الخطوط.</div>';return}
+if(!L.length){$('dl').innerHTML='<div class="empty">'+(df==='all'?'مفيش رقم بالأرقام دي.':'مفيش خطوط في الفلتر ده.')+'</div>';return}
+$('dl').innerHTML=L.map(function(x){var l=x.l,cm=0,ca=0;S.ops.forEach(function(o){if(o.num===l.num){ca+=o.comm;if(o.date.slice(0,7)===m)cm+=o.comm}});
+return'<details class="card dl '+st(x.r)+'"><summary><div class="g"><b>'+esc(l.num)+'</b><span class="mut">'+esc(l.net)+(l.note?' · '+esc(l.note):'')+'</span></div>'+mt('إيداع اليوم',x.r[0])+mt('سحب اليوم',x.r[1])+'</summary><div class="more"><div class="grid">'+tiles(x.r)+'</div><div class="row mut" style="margin-top:8px"><span>عمولة الشهر: '+fmt(cm)+'</span><span style="text-align:left">الإجمالي: '+fmt(ca)+'</span></div></div></details>'}).join('')}
 function rDash(){
+var t=today(),m=t.slice(0,7),ct=0,cm=0,n=0;
+S.ops.forEach(function(o){if(o.date===t){ct+=o.comm;n++}if(o.date.slice(0,7)===m)cm+=o.comm});
+$('s-dash').innerHTML='<h1>المتابعة</h1><div class="stats">'+[['عمولات اليوم',ct],['عمولات الشهر',cm],['عمليات اليوم',n]].map(function(x){return'<div class="tile"><small>'+x[0]+'</small><b>'+fmt(x[1])+'</b></div>'}).join('')+'</div><input id="dsq" inputmode="numeric" autocomplete="off" placeholder="ابحث بآخر 4 أرقام" value="'+esc(dq)+'"><div class="row chips" style="margin:10px 0"><button data-f="all">الكل</button><button data-f="near">قربت تخلص</button><button data-f="out">خلصت</button></div><div class="mut" style="margin:0 2px 8px">الأرقام هنا هي المتبقي النهارده. اضغط على أي خط تشوف تفاصيله.</div><div id="dl"></div>';
+$('dsq').oninput=function(){dq=dg(this.value).trim();dList()};
+document.querySelectorAll('.chips button').forEach(function(b){b.classList.toggle('on',b.dataset.f===df);b.onclick=function(){df=b.dataset.f;document.querySelectorAll('.chips button').forEach(function(c){c.classList.toggle('on',c===b)});dList()}});
+dList()}
+function rDashOld(){
 var t=today(),m=t.slice(0,7),ct=0,cm=0,ca=0,n=0;
 S.ops.forEach(function(o){ca+=o.comm;if(o.date===t){ct+=o.comm;n++}if(o.date.slice(0,7)===m)cm+=o.comm});
 var h='<h1>متابعة الخطوط والعمولات</h1><div class="stats">'+
@@ -164,7 +238,7 @@ else h+='<div class="card">'+shown.map(function(o){return'<div class="item"><div
 $('s-log').innerHTML=h;
 $('ld').onchange=function(){logD=this.value;rLog()};$('lc').onclick=function(){logD='';rLog()};
 document.querySelectorAll('#s-log .del').forEach(function(b){b.onclick=function(){
-if(armed===b.dataset.id){S.ops=S.ops.filter(function(o){return o.id!==armed});armed=null;save();rLog();toast('اتحذفت')}else{armed=b.dataset.id;rLog()}}})}
+if(armed===b.dataset.id){S.del[armed]=Date.now();S.ops=S.ops.filter(function(o){return o.id!==armed});armed=null;save();rLog();toast('اتحذفت')}else{armed=b.dataset.id;rLog()}}})}
 
 /* ---- lines & settings ---- */
 var editId=null,armedL=null;
@@ -175,7 +249,7 @@ h+='<h2>الخطوط ('+S.lines.length+' من 60)</h2>';
 if(S.lines.length)h+='<div class="card">'+S.lines.map(function(l){return'<div class="item"><div class="g"><div class="amt" style="text-align:right">'+esc(l.num)+'</div><div class="mut">'+esc(l.net)+(l.note?' · '+esc(l.note):'')+'</div></div><button class="sm" data-e="'+l.id+'">تعديل</button><button class="sm del" data-d="'+l.id+'">'+(armedL===l.id?'تأكيد؟':'حذف')+'</button></div>'}).join('')+'</div>';
 h+='<div class="card"><b>الحدود القصوى</b><div class="row"><div><label for="l1">إيداع يومي</label><input id="l1" inputmode="numeric" value="'+S.lim.dd+'"></div><div><label for="l2">سحب يومي</label><input id="l2" inputmode="numeric" value="'+S.lim.dw+'"></div></div><div class="row"><div><label for="l3">إيداع شهري</label><input id="l3" inputmode="numeric" value="'+S.lim.md+'"></div><div><label for="l4">سحب شهري</label><input id="l4" inputmode="numeric" value="'+S.lim.mw+'"></div></div><button class="pri" id="ls">احفظ الحدود</button></div>';
 h+='<div class="card"><b>أنواع المحافظ</b><div style="margin-top:8px">'+S.nets.map(function(n,i){return'<span class="badge" style="display:inline-block;margin:0 0 6px 6px;padding:6px 10px">'+esc(n)+' <a data-n="'+i+'" style="color:var(--bad);cursor:pointer;padding:0 4px">×</a></span>'}).join('')+'</div><div class="row" style="margin-top:6px"><input id="nn" placeholder="نوع جديد"><button id="na" style="flex:0 0 auto">أضف</button></div></div>';
-h+='<div class="card"><b>نسخة احتياطية</b><div class="mut" style="margin:6px 0">البيانات محفوظة على الموبايل ده بس. انسخ النسخة واحفظها في ملاحظات أو ابعتها لنفسك، وارجع الصقها هنا وقت ما تحتاج.</div><textarea id="bk" placeholder="الصق النسخة الاحتياطية هنا للاسترجاع"></textarea><div class="row" style="margin-top:8px"><button id="bx">نسخ البيانات</button><button id="bi">استرجاع</button></div></div>';
+h+=syncCard();h+='<div class="card"><b>نسخة احتياطية</b><div class="mut" style="margin:6px 0">البيانات محفوظة على الموبايل ده بس. انسخ النسخة واحفظها في ملاحظات أو ابعتها لنفسك، وارجع الصقها هنا وقت ما تحتاج.</div><textarea id="bk" placeholder="الصق النسخة الاحتياطية هنا للاسترجاع"></textarea><div class="row" style="margin-top:8px"><button id="bx">نسخ البيانات</button><button id="bi">استرجاع</button></div></div>';
 $('s-lines').innerHTML=h;
 $('la').onclick=function(){
 var n=dg($('lm').value).replace(/\s/g,''),nt=$('ln').value,no=$('lo').value.trim();
@@ -190,10 +264,11 @@ if(armedL===b.dataset.d){S.lines=S.lines.filter(function(l){return l.id!==armedL
 $('ls').onclick=function(){S.lim={dd:num($('l1').value),dw:num($('l2').value),md:num($('l3').value),mw:num($('l4').value)};save();updRem();toast('تم حفظ الحدود')};
 $('na').onclick=function(){var v=$('nn').value.trim();if(v&&S.nets.indexOf(v)<0){S.nets.push(v);save();rLines()}};
 document.querySelectorAll('#s-lines [data-n]').forEach(function(a){a.onclick=function(){S.nets.splice(+a.dataset.n,1);save();rLines()}});
-$('bx').onclick=function(){var t=$('bk');t.value=JSON.stringify(S);t.focus();t.select();var ok=false;try{ok=document.execCommand('copy')}catch(x){}toast(ok?'اتنسخت':'حدد النص وانسخه يدوي')};
-$('bi').onclick=function(){try{var d=JSON.parse($('bk').value);if(!d.lines||!d.ops||!d.lim||!d.nets)throw 0;S=d;save();updPick();rLines();toast('تم الاسترجاع')}catch(x){toast('النسخة مش سليمة')}}}
+bindSync();$('bx').onclick=function(){var t=$('bk');t.value=JSON.stringify(S);t.focus();t.select();var ok=false;try{ok=document.execCommand('copy')}catch(x){}toast(ok?'اتنسخت':'حدد النص وانسخه يدوي')};
+$('bi').onclick=function(){try{var d=JSON.parse($('bk').value);if(!d.lines||!d.ops||!d.lim||!d.nets)throw 0;S=d;S.del=S.del||{};S.mod=Date.now();S._sg=JSON.stringify([S.lines,S.lim,S.nets]);save();updPick();rLines();toast('تم الاسترجاع')}catch(x){toast('النسخة مش سليمة')}}}
 
 updPick();
+if(C.uid){doSync();document.addEventListener('visibilitychange',function(){if(!document.hidden)doSync()});setInterval(function(){if(!document.hidden)doSync()},60000)}
 var h0=(location.hash||'').slice(1);if(['dash','log','lines'].indexOf(h0)>=0)go(h0);
 </script>
 </body>
