@@ -100,7 +100,7 @@ var K='wallets_v1',S=null;
 try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
 if(!S||!S.lines||!S.ops||!S.lim||!S.nets){S={lines:[],ops:[],lim:{dd:60000,dw:60000,md:200000,mw:200000},nets:['فودافون كاش','اتصالات كاش','أورنج كاش','وي كاش','محفظة بنكية','محفظة أخرى']}}
 var C={};try{C=JSON.parse(localStorage.getItem('wsync')||'{}')||{}}catch(e){}
-if(!S.del)S.del={};if(!S.mod)S.mod=0;if(!S._sg)S._sg=JSON.stringify([S.lines,S.lim,S.nets]);
+if(!S.del)S.del={};if(!S.cut)S.cut='';if(!S.mod)S.mod=0;if(!S._sg)S._sg=JSON.stringify([S.lines,S.lim,S.nets]);
 function cs(){try{localStorage.setItem('wsync',JSON.stringify(C))}catch(e){}}
 function persist(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
 function save(){var g=JSON.stringify([S.lines,S.lim,S.nets]);if(g!==S._sg){S._sg=g;S.mod=Date.now()}persist();if(C.uid){clearTimeout(save.t);save.t=setTimeout(doSync,2500)}}
@@ -117,8 +117,9 @@ async function tok(){if(Date.now()<(C.exp||0)-60000)return C.tok;
 var r=await fetch('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(C.key),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(C.ref)});
 var j=await r.json();if(!r.ok)throw j;C.tok=j.id_token;C.ref=j.refresh_token;C.exp=Date.now()+(+j.expires_in)*1000;cs();return C.tok}
 function merge(R){var del={},k;for(k in(R.del||{}))del[k]=1;for(k in S.del)del[k]=S.del[k];
+if((R.cut||'')>(S.cut||''))S.cut=R.cut;
 var m={};(R.ops||[]).concat(S.ops).forEach(function(o){m[o.id]=o});
-S.ops=Object.keys(m).filter(function(i){return!del[i]}).map(function(i){return m[i]});S.del=del;
+S.ops=Object.keys(m).filter(function(i){return!del[i]&&m[i].date>=(S.cut||'')}).map(function(i){return m[i]});S.del=del;
 if(R.lines&&((R.mod||0)>S.mod||(!S.lines.length&&R.lines.length))){S.lines=R.lines;S.lim=R.lim;S.nets=R.nets;S.mod=R.mod||0;S._sg=JSON.stringify([S.lines,S.lim,S.nets])}}
 function refreshUI(){updPick();var a=document.querySelector('section.on').id,f=document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
 if(a==='s-dash'&&!f)rDash();if(a==='s-log')rLog();if(a==='s-lines'&&!f)rLines()}
@@ -130,7 +131,7 @@ if(r.ok){var j=await r.json();merge(JSON.parse(j.fields.json.stringValue));pre='
 else if(r.status===404)pre='currentDocument.exists=false';
 else throw await r.json();
 persist();
-var o={lines:S.lines,ops:S.ops,lim:S.lim,nets:S.nets,del:S.del,mod:S.mod};
+var o={lines:S.lines,ops:S.ops,lim:S.lim,nets:S.nets,del:S.del,mod:S.mod,cut:S.cut||''};
 var w=await fetch(u+'?'+pre,{method:'PATCH',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({fields:{json:{stringValue:JSON.stringify(o)}}})});
 if(w.ok)ok=true;else{var e=await w.json();if(!(e.error&&/FAILED_PRECONDITION|ABORTED|ALREADY_EXISTS/.test(e.error.status||'')))throw e}}
 if(!ok)throw{message:'حصل تعارض متكرر مع شريك، حاول تاني'};
@@ -151,6 +152,25 @@ function syncCard(){if(!C.uid)return'';
 return'<div class="card"><b>الحساب والمزامنة</b><div class="mut" style="margin:6px 0">مسجل باسم: '+esc(C.user||C.email)+'</div><div class="mut" id="sst">'+esc(SST)+'</div><div class="row" style="margin-top:8px"><button id="sn">زامن الآن</button><button id="sx">تسجيل خروج</button></div></div>'}
 async function logout(){await doSync();if(/^فشلت/.test(SST)){toast('ما ينفعش تخرج قبل ما البيانات تتزامن. تأكد من الإنترنت');return}
 C={};cs();S={lines:[],ops:[],lim:{dd:60000,dw:60000,md:200000,mw:200000},nets:['فودافون كاش','اتصالات كاش','أورنج كاش','وي كاش','محفظة بنكية','محفظة أخرى'],del:{},mod:0};S._sg=JSON.stringify([S.lines,S.lim,S.nets]);persist();SST='';updPick();showGate();go('entry')}
+var armedA=false,backed=false;
+function archCard(){var f=today().slice(0,7)+'-01';
+return'<div class="card"><b>ترحيل وتصفير العمليات القديمة</b><div class="mut" style="margin:6px 0">الخطوة 1 بتنسخ العمليات اللي هتتمسح كجدول تلصقه في إكسل أو جوجل شيتس. الخطوة 2 بتمسحها من كل الأجهزة والشركاء وبتفضّي مساحة. الحدود والعمولات هتتحسب من التاريخ ده. '+(S.cut?'آخر ترحيل: '+esc(S.cut)+'.':'')+'</div><label for="ad">امسح العمليات الأقدم من</label><input id="ad" type="date" value="'+f+'" max="'+f+'"><div class="mut" id="an" style="margin-top:6px"></div><div class="row" style="margin-top:8px"><button id="ab">1) انسخ العمليات كجدول</button><button id="ac" class="del">2) امسح</button></div><textarea id="at" readonly style="margin-top:8px;display:none"></textarea></div>'}
+function bindArch(){var ad=$('ad');
+function cnt(){$('an').textContent='هيتمسح '+S.ops.filter(function(o){return o.date<ad.value}).length+' عملية'}
+cnt();
+ad.onchange=function(){$('at').style.display='none';backed=false;armedA=false;$('ac').textContent='2) امسح';cnt()};
+$('ab').onclick=function(){var L=S.ops.filter(function(o){return o.date<ad.value}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:a.ts-b.ts});
+if(!L.length){toast('مفيش عمليات قبل التاريخ ده');return}
+var rows=['التاريخ\tرقم المحفظة\tالشبكة\tالعملية\tالمبلغ\tالعمولة\tسجّلها'].concat(L.map(function(o){return[o.date,'="'+o.num+'"',o.net,o.type==='dep'?'إيداع':'سحب',o.amount,o.comm||0,o.by||''].join('\t')}));
+var t=$('at');t.style.display='block';t.value=rows.join('\n');t.focus();t.select();var ok=false;try{ok=document.execCommand('copy')}catch(x){}backed=true;
+toast(ok?'اتنسخ '+L.length+' عملية. الصقهم في إكسل':'حدد الجدول اللي ظهر وانسخه بإيدك')};
+$('ac').onclick=function(){var d=ad.value,f=today().slice(0,7)+'-01';
+if(!backed){toast('انسخ العمليات كجدول الأول (زرار 1)');return}
+if(!d||d>f){toast('اختار تاريخ لحد أول الشهر الحالي بالكتير');return}
+if(!armedA){armedA=true;$('ac').textContent='تأكيد المسح؟';return}
+var tt=new Date(d).getTime();S.ops=S.ops.filter(function(o){return o.date>=d});
+Object.keys(S.del).forEach(function(k){if(S.del[k]<tt)delete S.del[k]});
+S.cut=d;armedA=false;backed=false;save();updPick();rLines();toast('تم المسح')}}
 function bindSync(){if(C.uid){$('sn').onclick=doSync;$('sx').onclick=logout}}
 var $=function(i){return document.getElementById(i)};
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -201,6 +221,7 @@ $('q').oninput=updPick;$('pick').onchange=updRem;$('dt').onchange=updRem;$('amt'
 $('save').onclick=function(){
 var n=$('pick').value,a=num($('amt').value);
 if(!n){toast('اختار رقم المحفظة الأول');return}
+if(S.cut&&($('dt').value||today())<S.cut){toast('التاريخ ده قبل آخر ترحيل ('+S.cut+')');return}
 if(a<=0){toast('اكتب المبلغ');$('amt').focus();return}
 var l=S.lines.filter(function(x){return x.num===n})[0]||{};
 S.ops.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),date:$('dt').value||today(),num:n,net:l.net||'',type:type,amount:a,comm:num($('com').value),ts:Date.now(),by:C.user||''});
@@ -261,7 +282,7 @@ h+='<h2>الخطوط ('+S.lines.length+' من 60)</h2>';
 if(S.lines.length)h+='<div class="card">'+S.lines.map(function(l){return'<div class="item"><div class="g"><div class="amt" style="text-align:right">'+esc(l.num)+'</div><div class="mut">'+esc(l.net)+(l.note?' · '+esc(l.note):'')+'</div></div><button class="sm" data-e="'+l.id+'">تعديل</button><button class="sm del" data-d="'+l.id+'">'+(armedL===l.id?'تأكيد؟':'حذف')+'</button></div>'}).join('')+'</div>';
 h+='<div class="card"><b>الحدود القصوى</b><div class="row"><div><label for="l1">إيداع يومي</label><input id="l1" inputmode="numeric" value="'+S.lim.dd+'"></div><div><label for="l2">سحب يومي</label><input id="l2" inputmode="numeric" value="'+S.lim.dw+'"></div></div><div class="row"><div><label for="l3">إيداع شهري</label><input id="l3" inputmode="numeric" value="'+S.lim.md+'"></div><div><label for="l4">سحب شهري</label><input id="l4" inputmode="numeric" value="'+S.lim.mw+'"></div></div><button class="pri" id="ls">احفظ الحدود</button></div>';
 h+='<div class="card"><b>أنواع المحافظ</b><div style="margin-top:8px">'+S.nets.map(function(n,i){return'<span class="badge" style="display:inline-block;margin:0 0 6px 6px;padding:6px 10px">'+esc(n)+' <a data-n="'+i+'" style="color:var(--bad);cursor:pointer;padding:0 4px">×</a></span>'}).join('')+'</div><div class="row" style="margin-top:6px"><input id="nn" placeholder="نوع جديد"><button id="na" style="flex:0 0 auto">أضف</button></div></div>';
-h+=syncCard();h+='<div class="card"><b>نسخة احتياطية</b><div class="mut" style="margin:6px 0">البيانات محفوظة على الموبايل ده بس. انسخ النسخة واحفظها في ملاحظات أو ابعتها لنفسك، وارجع الصقها هنا وقت ما تحتاج.</div><textarea id="bk" placeholder="الصق النسخة الاحتياطية هنا للاسترجاع"></textarea><div class="row" style="margin-top:8px"><button id="bx">نسخ البيانات</button><button id="bi">استرجاع</button></div></div>';
+h+=syncCard()+archCard();h+='<div class="card"><b>نسخة احتياطية</b><div class="mut" style="margin:6px 0">البيانات محفوظة على الموبايل ده بس. انسخ النسخة واحفظها في ملاحظات أو ابعتها لنفسك، وارجع الصقها هنا وقت ما تحتاج.</div><textarea id="bk" placeholder="الصق النسخة الاحتياطية هنا للاسترجاع"></textarea><div class="row" style="margin-top:8px"><button id="bx">نسخ البيانات</button><button id="bi">استرجاع</button></div></div>';
 $('s-lines').innerHTML=h;
 $('la').onclick=function(){
 var n=dg($('lm').value).replace(/\s/g,''),nt=$('ln').value,no=$('lo').value.trim();
@@ -276,7 +297,7 @@ if(armedL===b.dataset.d){S.lines=S.lines.filter(function(l){return l.id!==armedL
 $('ls').onclick=function(){S.lim={dd:num($('l1').value),dw:num($('l2').value),md:num($('l3').value),mw:num($('l4').value)};save();updRem();toast('تم حفظ الحدود')};
 $('na').onclick=function(){var v=$('nn').value.trim();if(v&&S.nets.indexOf(v)<0){S.nets.push(v);save();rLines()}};
 document.querySelectorAll('#s-lines [data-n]').forEach(function(a){a.onclick=function(){S.nets.splice(+a.dataset.n,1);save();rLines()}});
-bindSync();$('bx').onclick=function(){var t=$('bk');t.value=JSON.stringify(S);t.focus();t.select();var ok=false;try{ok=document.execCommand('copy')}catch(x){}toast(ok?'اتنسخت':'حدد النص وانسخه يدوي')};
+bindSync();bindArch();$('bx').onclick=function(){var t=$('bk');t.value=JSON.stringify(S);t.focus();t.select();var ok=false;try{ok=document.execCommand('copy')}catch(x){}toast(ok?'اتنسخت':'حدد النص وانسخه يدوي')};
 $('bi').onclick=function(){try{var d=JSON.parse($('bk').value);if(!d.lines||!d.ops||!d.lim||!d.nets)throw 0;S=d;S.del=S.del||{};S.mod=Date.now();S._sg=JSON.stringify([S.lines,S.lim,S.nets]);save();updPick();rLines();toast('تم الاسترجاع')}catch(x){toast('النسخة مش سليمة')}}}
 
 updPick();
