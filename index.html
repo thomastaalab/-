@@ -68,9 +68,12 @@ textarea{min-height:90px;direction:ltr;font-size:12px}
 .dl .more{padding:0 0 12px}
 .chips button{background:var(--bg);border:1px solid var(--line);min-height:40px}
 .chips button.on{background:var(--pri);color:var(--pi);border-color:var(--pri)}
+#gate{position:fixed;inset:0;z-index:50;background:var(--bg);display:none;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));overflow:auto}
+#gate .card{width:100%;max-width:380px;margin:0}
 </style>
 </head>
 <body>
+<div id="gate"><div class="card"><h1 style="margin-top:0">إدارة المحافظ</h1><label for="lu">اسم المستخدم</label><input id="lu" dir="ltr" autocapitalize="none" autocomplete="username" placeholder="مثلا ahmed"><label for="lw">كلمة السر</label><input id="lw" type="password" dir="ltr" autocomplete="current-password"><div class="msg" id="lerr"></div><button class="pri" id="gi">دخول</button><button id="gu" style="width:100%;margin-top:10px">حساب جديد</button></div></div>
 <main>
 <section id="s-entry" class="on">
 <h1>تسجيل عملية جديدة</h1>
@@ -104,7 +107,7 @@ function save(){var g=JSON.stringify([S.lines,S.lim,S.nets]);if(g!==S._sg){S._sg
 var SST='',busy=false;
 function setSt(t){SST=t;var e=document.getElementById('sst');if(e)e.textContent=t}
 function emsg(e){var m=(e&&e.error&&e.error.message)||(e&&e.message)||String(e);
-var M={EMAIL_EXISTS:'الإيميل ده مسجل قبل كده. اضغط تسجيل دخول',INVALID_LOGIN_CREDENTIALS:'الإيميل أو كلمة السر غلط',INVALID_PASSWORD:'كلمة السر غلط',EMAIL_NOT_FOUND:'الإيميل مش مسجل. اضغط حساب جديد',WEAK_PASSWORD:'كلمة السر ضعيفة (6 حروف على الأقل)',INVALID_EMAIL:'الإيميل مش صحيح',API_KEY_INVALID:'الـ API Key غلط',OPERATION_NOT_ALLOWED:'فعّل Email/Password من Authentication في Firebase'};
+var M={EMAIL_EXISTS:'اسم المستخدم ده موجود قبل كده. اضغط دخول',INVALID_LOGIN_CREDENTIALS:'اسم المستخدم أو كلمة السر غلط',INVALID_PASSWORD:'كلمة السر غلط',EMAIL_NOT_FOUND:'اسم المستخدم مش موجود. اضغط حساب جديد',WEAK_PASSWORD:'كلمة السر ضعيفة (6 حروف على الأقل)',INVALID_EMAIL:'اسم المستخدم مش صحيح',API_KEY_INVALID:'الـ API Key غلط',OPERATION_NOT_ALLOWED:'التسجيل الجديد مقفول أو Email/Password مش مفعّل في Firebase'};
 for(var k in M)if(m.indexOf(k)===0)return M[k];
 if(/Failed to fetch|NetworkError|Load failed/i.test(m))return'مفيش إنترنت';
 if(/PERMISSION_DENIED|Missing or insufficient/i.test(m))return'قواعد الأمان (Rules) في Firestore مش مظبوطة';
@@ -130,16 +133,21 @@ if(!w.ok)throw await w.json();
 if(JSON.stringify(S)!==before)refreshUI();
 setSt('تمت المزامنة '+new Date().toLocaleTimeString('en-GB').slice(0,5))}
 catch(e){setSt('فشلت المزامنة: '+emsg(e))}finally{busy=false}}
-async function auth(mode){var k=$('sk').value.trim(),p=$('sp').value.trim(),em=$('se').value.trim(),pw=$('sw').value;
-if(!k||!p||!em||!pw){toast('كمّل كل الخانات');return}
-try{var r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:'+(mode==='up'?'signUp':'signInWithPassword')+'?key='+encodeURIComponent(k),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:em,password:pw,returnSecureToken:true})});
+var KEY='AIzaSyDzY7B0UBRgQWB3B4DEQx9o3VBpuBuOL-M',PID='dreamswallet';
+function showGate(){$('gate').style.display=C.uid?'none':'flex'}
+async function auth(mode){var u=$('lu').value.trim().toLowerCase(),pw=$('lw').value,er=$('lerr');er.textContent='';
+if(!/^[a-z0-9._-]{3,}$/.test(u)){er.textContent='اسم المستخدم لازم يكون حروف إنجليزي أو أرقام (3 على الأقل)، من غير مسافات';return}
+if(pw.length<6){er.textContent='كلمة السر 6 حروف أو أرقام على الأقل';return}
+er.textContent='لحظة...';
+try{var r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:'+(mode==='up'?'signUp':'signInWithPassword')+'?key='+KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:u+'@dreamswallet.app',password:pw,returnSecureToken:true})});
 var j=await r.json();if(!r.ok)throw j;
-C={key:k,pid:p,email:em,uid:j.localId,tok:j.idToken,ref:j.refreshToken,exp:Date.now()+(+j.expiresIn)*1000};cs();
-if(S.lines.length&&!S.mod)S.mod=Date.now();persist();rLines();doSync()}catch(e){toast(emsg(e))}}
-function syncCard(){
-if(C.uid)return'<div class="card"><b>المزامنة</b><div class="mut" style="margin:6px 0">متصل بـ '+esc(C.email)+'</div><div class="mut" id="sst">'+esc(SST)+'</div><div class="row" style="margin-top:8px"><button id="sn">زامن الآن</button><button id="sx">تسجيل خروج</button></div></div>';
-return'<div class="card"><b>المزامنة (اختياري)</b><div class="mut" style="margin:6px 0">اربط التطبيق بمشروعك على Firebase عشان بياناتك تتزامن بين كل أجهزتك.</div><label for="sk">Web API Key</label><input id="sk" dir="ltr" value="'+esc(C.key||'')+'"><label for="sp">Project ID</label><input id="sp" dir="ltr" value="'+esc(C.pid||'')+'"><label for="se">الإيميل</label><input id="se" type="email" dir="ltr" value="'+esc(C.email||'')+'"><label for="sw">كلمة السر (6 حروف على الأقل)</label><input id="sw" type="password" dir="ltr"><div class="row" style="margin-top:12px"><button id="si">تسجيل دخول</button><button id="su">حساب جديد</button></div></div>'}
-function bindSync(){if(C.uid){$('sn').onclick=doSync;$('sx').onclick=function(){C={key:C.key,pid:C.pid,email:C.email};cs();rLines()}}else{$('si').onclick=function(){auth('in')};$('su').onclick=function(){auth('up')}}}
+C={key:KEY,pid:PID,user:u,email:u+'@dreamswallet.app',uid:j.localId,tok:j.idToken,ref:j.refreshToken,exp:Date.now()+(+j.expiresIn)*1000};cs();
+if(S.lines.length&&!S.mod)S.mod=Date.now();persist();$('lw').value='';er.textContent='';showGate();doSync()}catch(e){er.textContent=emsg(e)}}
+function syncCard(){if(!C.uid)return'';
+return'<div class="card"><b>الحساب والمزامنة</b><div class="mut" style="margin:6px 0">مسجل باسم: '+esc(C.user||C.email)+'</div><div class="mut" id="sst">'+esc(SST)+'</div><div class="row" style="margin-top:8px"><button id="sn">زامن الآن</button><button id="sx">تسجيل خروج</button></div></div>'}
+async function logout(){await doSync();if(/^فشلت/.test(SST)){toast('ما ينفعش تخرج قبل ما البيانات تتزامن. تأكد من الإنترنت');return}
+C={};cs();S={lines:[],ops:[],lim:{dd:60000,dw:60000,md:200000,mw:200000},nets:['فودافون كاش','اتصالات كاش','أورنج كاش','وي كاش','محفظة بنكية','محفظة أخرى'],del:{},mod:0};S._sg=JSON.stringify([S.lines,S.lim,S.nets]);persist();SST='';updPick();showGate();go('entry')}
+function bindSync(){if(C.uid){$('sn').onclick=doSync;$('sx').onclick=logout}}
 var $=function(i){return document.getElementById(i)};
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function dg(s){return String(s).replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632}).replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-1776}).replace('٫','.')}
@@ -268,6 +276,7 @@ bindSync();$('bx').onclick=function(){var t=$('bk');t.value=JSON.stringify(S);t.
 $('bi').onclick=function(){try{var d=JSON.parse($('bk').value);if(!d.lines||!d.ops||!d.lim||!d.nets)throw 0;S=d;S.del=S.del||{};S.mod=Date.now();S._sg=JSON.stringify([S.lines,S.lim,S.nets]);save();updPick();rLines();toast('تم الاسترجاع')}catch(x){toast('النسخة مش سليمة')}}}
 
 updPick();
+showGate();$('gi').onclick=function(){auth('in')};$('gu').onclick=function(){auth('up')};$('lw').onkeydown=function(e){if(e.key==='Enter')auth('in')};
 if(C.uid){doSync();document.addEventListener('visibilitychange',function(){if(!document.hidden)doSync()});setInterval(function(){if(!document.hidden)doSync()},60000)}
 var h0=(location.hash||'').slice(1);if(['dash','log','lines'].indexOf(h0)>=0)go(h0);
 </script>
